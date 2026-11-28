@@ -6,12 +6,13 @@
 //   node bark.mjs watch <Bark 地址> <报告路径> [超时分钟=90] [最长小时=24]
 //
 // watch 每 5 分钟检查一次报告：第一行状态不是“进行中”时退出；报告超过超时分钟没有修改时
-// 发一条通知，报告再次修改并又超时才会再发。macOS 上同时运行 caffeinate，阻止系统在
-// watch 退出前进入睡眠。
+// 发一条通知，报告再次修改并又超时才会再发。watch 退出前阻止系统睡眠：macOS 上运行
+// caffeinate，Windows 上运行同目录的 keep-awake.ps1。
 
 import { spawn } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const GROUP = "AutoPilot";
 const CHECK_INTERVAL_MS = 5 * 60 * 1000;
@@ -28,7 +29,8 @@ async function send(url, title, body) {
 }
 
 function readStatus(report) {
-  const firstLine = readFileSync(report, "utf8").split(/\r?\n/, 1)[0];
+  // Windows PowerShell 5.1 写入的 UTF-8 文件带 BOM，去掉后再匹配。
+  const firstLine = readFileSync(report, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0];
   const m = firstLine.match(/^状态[：:]\s*(\S+)/);
   return m ? m[1] : null;
 }
@@ -37,6 +39,15 @@ async function watch(url, report, staleMin, maxHours) {
   statSync(report); // 报告不存在时直接报错退出
   if (process.platform === "darwin") {
     spawn("caffeinate", ["-i", "-w", String(process.pid)], { stdio: "ignore" }).unref();
+  } else if (process.platform === "win32") {
+    const script = join(dirname(fileURLToPath(import.meta.url)), "keep-awake.ps1");
+    spawn(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-WatchPid", String(process.pid)],
+      { stdio: "ignore", windowsHide: true },
+    )
+      .on("error", (err) => console.error(`无法启动 keep-awake.ps1：${err.message}`))
+      .unref();
   }
   const deadline = Date.now() + maxHours * 3600 * 1000;
   let alertedMtime = 0;
