@@ -8,6 +8,8 @@
 // watch 每 5 分钟检查一次报告：第一行状态不是“进行中”时退出；报告超过超时分钟没有修改时
 // 发一条通知，报告再次修改并又超时才会再发。watch 退出前阻止系统睡眠：macOS 上运行
 // caffeinate，Windows 上运行同目录的 keep-awake.ps1。
+//
+// 每条通知都带 ../assets/icon.png 作为图标（经 GitHub 网址加载），iOS 15 及以上才显示。
 
 import { spawn } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
@@ -15,13 +17,14 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const GROUP = "AutoPilot";
+const ICON = "https://raw.githubusercontent.com/PosvdM/Skills/main/skills/autopilot/assets/icon.png";
 const CHECK_INTERVAL_MS = 5 * 60 * 1000;
 
 async function send(url, title, body) {
   const res = await fetch(url.replace(/\/+$/, ""), {
     method: "POST",
     headers: { "Content-Type": "application/json; charset=utf-8" },
-    body: JSON.stringify({ title, body, group: GROUP }),
+    body: JSON.stringify({ title, body, group: GROUP, icon: ICON }),
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`Bark 返回 HTTP ${res.status}：${text}`);

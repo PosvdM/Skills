@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- autopilot 的 Bark 通知图标：纸飞机加三条速度线，透明背景。icon.png 由本文件导出（256×256）。 -->
+  <g transform="translate(128 128) translate(-136 -127)">
+    <!-- 速度线：和航向平行，位于两个翼尖之间的凹口后方 -->
+    <g stroke="#FF5F00" stroke-width="8" stroke-linecap="round" fill="none">
+      <path d="M66.3 172.4 L85.6 152.2"/>
+      <path d="M68.3 199.1 L100 166"/>
+      <path d="M92.3 202.8 L107.5 187"/>
+    </g>
+    <!-- 龙骨 -->
+    <path d="M214 42 L112 136 L118 178 Z" fill="#051379"/>
+    <!-- 近侧机翼 -->
+    <path d="M214 42 L85.2 92.6 C 53.8 104.9 52.6 110.8 79.1 122 L112 136 Z" fill="#0A22C4"/>
+    <!-- 远侧机翼 -->
+    <path d="M214 42 L118 146 L129.4 176.3 C 139.5 203.2 145.2 202.6 157.8 173.2 Z" fill="#7F8BFF"/>
+  </g>
+</svg>
