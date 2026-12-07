@@ -6,8 +6,9 @@
 //   node bark.mjs watch <Bark 地址> <报告路径> [超时分钟=90] [最长小时=24]
 //
 // watch 每 5 分钟检查一次报告：第一行状态不是“进行中”时退出；报告超过超时分钟没有修改时
-// 发一条通知，报告再次修改并又超时才会再发。watch 退出前阻止系统睡眠：macOS 上运行
-// caffeinate，Windows 上运行同目录的 keep-awake.ps1。
+// 发一条通知，报告再次修改并又超时才会再发。watch 运行期间和退出后 10 分钟内阻止系统睡眠：
+// macOS 上运行 caffeinate，Windows 上运行同目录的 keep-awake.ps1。它们是单独的进程，watch
+// 退出后不跟着结束，多保持的 10 分钟留给 Agent 发最后一条回复。
 //
 // 每条通知都带 ../assets/icon.png 作为图标（经 GitHub 网址加载），iOS 15 及以上才显示。
 
@@ -19,6 +20,7 @@ import { fileURLToPath } from "node:url";
 const GROUP = "AutoPilot";
 const ICON = "https://raw.githubusercontent.com/PosvdM/Skills/main/skills/autopilot/assets/icon.png";
 const CHECK_INTERVAL_MS = 5 * 60 * 1000;
+const LINGER_MIN = 10; // watch 退出后继续阻止睡眠的分钟数
 
 async function send(url, title, body) {
   const res = await fetch(url.replace(/\/+$/, ""), {
@@ -41,16 +43,20 @@ function readStatus(report) {
 async function watch(url, report, staleMin, maxHours) {
   statSync(report); // 报告不存在时直接报错退出
   if (process.platform === "darwin") {
-    spawn("caffeinate", ["-i", "-w", String(process.pid)], { stdio: "ignore" }).unref();
+    spawn("sh", ["-c", `caffeinate -i -w ${process.pid}; exec caffeinate -i -t ${LINGER_MIN * 60}`], {
+      stdio: "ignore",
+    }).unref();
   } else if (process.platform === "win32") {
+    // keep-awake.ps1 先重新启动自己再退出（原因见该文件开头）。不调 unref：看门狗若很快退出，要等它
+    // 把自己启动起来再退出，否则它会被一起结束。
     const script = join(dirname(fileURLToPath(import.meta.url)), "keep-awake.ps1");
     spawn(
       "powershell.exe",
-      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-WatchPid", String(process.pid)],
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-WatchPid", String(process.pid),
+        "-LingerMinutes", String(LINGER_MIN)],
       { stdio: "ignore", windowsHide: true },
     )
-      .on("error", (err) => console.error(`无法启动 keep-awake.ps1：${err.message}`))
-      .unref();
+      .on("error", (err) => console.error(`无法启动 keep-awake.ps1：${err.message}`));
   }
   const deadline = Date.now() + maxHours * 3600 * 1000;
   let alertedMtime = 0;
