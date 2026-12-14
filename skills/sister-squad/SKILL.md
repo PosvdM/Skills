@@ -15,7 +15,9 @@ description: 主人明确要求时使用（如"派妹妹""用姐妹小队"），
 | 第二审查 | `magpie/agy-cli/gemini-4-neon` | `review` |
 | 其他（前端、后端、摸底、合并联调等） | `magpie/claude/claude-opus-5-5` | `implement`；只读本机文件可用 `explore` |
 
-- 特别难的活可用 `magpie/codex/gpt-6.2-astra`，不限于审查，但耗额度，先说理由、等主人确认。Astra 不和其他 GPT 并行。
+- `magpie/codex/gpt-6.3-astra` 比 Sol 强但更耗额度，不和其他 GPT 并行。
+  - 审查：派之前用 lamplighter 的 `list_quotas(provider="codex")` 查额度。5 小时窗口剩余 ≥ 50%，且 7 天窗口 `exhausts_before_reset` 不为 `true` 时，直接用 Astra 代替 Sol，不用问主人；否则用 Sol。
+  - 审查以外特别难的活：先说理由、等主人确认。
 - `thinking` 默认 `high`；摸底、跑命令和不涉及接口冲突的合并联调用 `medium`。
 - `model` 写完整的 `provider/id`。spawn 报模型错误时用 `pi --list-models` 查，并更新本表。
 - 姐姐自己只做几条命令、小改动、简单问答；连服务器、读源码、拉数据、翻文件或日志、反复调试都派，常越查越深的"查一下"也派。
