@@ -11,14 +11,12 @@ description: 主人明确要求时使用（如"派妹妹""用姐妹小队"），
 
 | 任务 | 模型 | type |
 | --- | --- | --- |
-| 审查 | `magpie/codex/gpt-6.2-sol` | `review` |
+| 主审、复审 | `magpie/claude/claude-opus-5-5` | `review` |
 | 第二审查 | `magpie/agy-cli/gemini-4-neon` | `review` |
 | 其他（前端、后端、摸底、合并联调等） | `magpie/claude/claude-opus-5-5` | `implement`；只读本机文件可用 `explore` |
 
-- `magpie/codex/gpt-6.3-astra` 比 Sol 强但更耗额度，不和其他 GPT 并行。
-  - 审查：派之前用 lamplighter 的 `list_quotas(provider="codex")` 查额度。5 小时窗口剩余 ≥ 50%，且 7 天窗口 `exhausts_before_reset` 不为 `true` 时，直接用 Astra 代替 Sol，不用问主人；否则用 Sol。
-  - 审查以外特别难的活：先说理由、等主人确认。
-- `thinking` 默认 `high`；摸底、跑命令和不涉及接口冲突的合并联调用 `medium`。
+- 特别难的非审查任务要改派 `magpie/codex/gpt-6.3-astra` 时，先说理由、等主人确认，不和其他 GPT 并行。
+- 所有任务的 `thinking` 统一用 `high`。
 - `model` 写完整的 `provider/id`。spawn 报模型错误时用 `pi --list-models` 查，并更新本表。
 - 姐姐自己只做几条命令、小改动、简单问答；连服务器、读源码、拉数据、翻文件或日志、反复调试都派，常越查越深的"查一下"也派。
 - 派之前告诉主人派谁、用什么模型、做什么，然后直接开始。
@@ -70,6 +68,7 @@ description: 主人明确要求时使用（如"派妹妹""用姐妹小队"），
 
   ```
   你可以自己派子代理，规矩如下：
+  - 派子代理时，`thinking` 统一用 `high`。
   - 先定好接口写进任务书再派，子代理之间不自己商量接口。
   - 任务书要窄：只列要读的文件，接口和结论直接摘进去，不让它通读设计文档。
   - 追加任务只发给交付不到 1 小时（GPT 24 小时）、新活要用它的上下文、消息不到约 150 条的子代理，一次只叫醒一个；其他情况派新的，把它的汇报要点写进新任务书。
