@@ -29,7 +29,7 @@ description: 主人明确要求时使用（如"派妹妹""用姐妹小队"），
   - `explore`：只读本机文件，codemode、ssh、gh、curl、跑脚本都会被拦。
   - `review`：只读，跑不了测试。
   - `implement`：不限制。要 ssh、gh、跑脚本的只读摸底也用它，任务书写明「只读，不改任何东西」。
-- 派完按预计完成时间用 `schedule` 定一个兜底唤醒，再结束本轮。最长 58 分钟（`in 58m`），超过 1 小时姐姐的缓存就过期了；定新的前先取消没触发的。完成通知可能丢，每次醒来都用 `list` 和 `get_result` 核对每个妹妹。
+- 禁止使用 `conversation(action="wait_all")`。派完按预计完成时间用 `schedule` 定一个兜底唤醒，然后结束本轮，等完成通知或定时唤醒。最长 58 分钟（`in 58m`），超过 1 小时姐姐的缓存就过期了；定新的前先取消没触发的。完成通知可能丢，每次醒来都用 `list` 和 `get_result` 核对每个妹妹。
 - 追问、返工用 `steer` 发给原来的妹妹（先按「妹妹的压缩时机」判断）。她交付约 15 分钟后可能被回收，steer 报找不到时改派新妹妹。
 - 改派新妹妹、或后一段活要用前一段的结果时，把原任务书、上一份汇报的要点、各轮问题清单、分支和关键文件写进新任务书。
 - 妹妹请示：能答的 `communicate(action="reply", requestId, message)`，报 "Unknown or settled request" 时改用 `steer` 送答复；要主人定的 `communicate(action="escalate", requestId)`。
