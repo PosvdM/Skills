@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// 在姐姐的对话中单独启动。Keel 默认会把失败任务的末尾输出送回发起对话。
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { monitor, readReport } from "./report.mjs";
+import { ConfigurationError, digest, listQuotas, risks, unseen } from "./quota-check.mjs";
+
+const [report, ...targets] = process.argv.slice(2);
+if (!report || !targets.length || targets.some(s => !s.includes("/"))) {
+  console.error("用法：node quota.mjs <报告路径> <provider/group> [更多额度组...]");
+  process.exit(2);
+}
+
+const home = homedir();
+const path = resolve(report);
+const reportKey = process.platform === "win32" ? path.toLowerCase() : path;
+const stateFile = join(home, ".agents/autopilot", `quota-${digest(reportKey)}.json`);
+const readJSON = path => JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
+let seen = {};
+try {
+  const saved = readJSON(stateFile);
+  if (saved && typeof saved === "object" && !Array.isArray(saved)) seen = saved;
+} catch (err) {
+  if (err.code !== "ENOENT") console.error("无法读取去重记录，本次可能重复提醒。");
+}
+
+let unavailable = 0;
+let unreadable = 0;
+let incompleteLast = "";
+await monitor(report, async state => {
+  if (!state) {
+    if (++unreadable < 3) return;
+    console.error("连续三次读不到报告，请核对路径和首行，恢复后再挂额度检查。");
+    process.exitCode = 78;
+    return true;
+  }
+  unreadable = 0;
+  let alerts;
+  try {
+    let config;
+    try { config = readJSON(join(home, ".pi/agent/mcp.json")); } catch { throw new ConfigurationError(); }
+    const data = await listQuotas(config, process.env.LAMPLIGHTER_MCP_KEY);
+    const matched = new Set(data.groups.map(g => g.provider + "/" + g.group));
+    const missing = targets.map((name, i) => matched.has(name) ? null : i + 1).filter(Boolean);
+    const incomplete = new Set();
+    alerts = risks(data, targets, Date.now(), incomplete);
+    const partial = [...incomplete].join(", ");
+    if (partial && partial !== incompleteLast) console.error("读数不全，仅监视已知窗口。组序号为 " + partial);
+    incompleteLast = partial;
+    if (missing.length) {
+      console.error("未找到额度组，请复核组名。组序号为 " + missing.join(", "));
+      if (missing.length === targets.length && readReport(report)?.done === false) {
+        process.exitCode = 78;
+        return true;
+      }
+    }
+    unavailable = 0;
+  } catch (err) {
+    if (readReport(report)?.done !== false) return;
+    if (err instanceof ConfigurationError || ++unavailable >= 3) {
+      console.error("额度监控不可用，请检查本机 MCP 配置、鉴权和连接。保留定时复核，恢复后再挂。");
+      process.exitCode = 78;
+      return true;
+    }
+    console.error("额度暂时未知，将重试。保留定时复核。");
+    return;
+  }
+  // 查询过程中报告可能已收尾或正在替换。
+  const current = readReport(report);
+  if (!current || current.done) return current?.done;
+  const messages = unseen(alerts, seen, Date.now());
+  if (!messages.length) return;
+  try {
+    mkdirSync(dirname(stateFile), { recursive: true, mode: 0o700 });
+    writeFileSync(stateFile, JSON.stringify(seen), { mode: 0o600 });
+  } catch {
+    console.error("无法记录提醒，先检查本机目录再重挂。");
+  }
+  const extra = messages.length > 6 ? `，另有 ${messages.length - 6} 项风险` : "";
+  console.error(`[AutoPilot 额度预警] ${messages.slice(0, 6).join("。")}${extra}。请用 list_quotas 复核，按 autopilot 处理并重新启动额度检查。`);
+  process.exitCode = 75;
+  return true;
+});
+if (readReport(report)?.done) rmSync(stateFile, { force: true });
