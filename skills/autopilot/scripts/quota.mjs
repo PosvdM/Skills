@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { monitor, readReport } from "./report.mjs";
-import { digest, listQuotas, risks, unseen } from "./quota-check.mjs";
+import { ConfigurationError, digest, listQuotas, risks, unseen } from "./quota-check.mjs";
 
 const [report, ...targets] = process.argv.slice(2);
 if (!report || !targets.length || targets.some(s => !s.includes("/"))) {
@@ -13,7 +13,9 @@ if (!report || !targets.length || targets.some(s => !s.includes("/"))) {
 }
 
 const home = homedir();
-const stateFile = join(home, ".agents/autopilot", `quota-${digest(resolve(report))}.json`);
+const path = resolve(report);
+const reportKey = process.platform === "win32" ? path.toLowerCase() : path;
+const stateFile = join(home, ".agents/autopilot", `quota-${digest(reportKey)}.json`);
 const readJSON = path => JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
 let seen = {};
 try {
@@ -23,18 +25,45 @@ try {
   if (err.code !== "ENOENT") console.error("无法读取去重记录，本次可能重复提醒。");
 }
 
-let unavailable = false;
+let unavailable = 0;
+let unreadable = 0;
+let incompleteLast = "";
 await monitor(report, async state => {
-  if (!state) return;
+  if (!state) {
+    if (++unreadable < 3) return;
+    console.error("连续三次读不到报告，请核对路径和首行，恢复后再挂额度检查。");
+    process.exitCode = 78;
+    return true;
+  }
+  unreadable = 0;
   let alerts;
   try {
-    const config = readJSON(join(home, ".pi/agent/mcp.json"));
+    let config;
+    try { config = readJSON(join(home, ".pi/agent/mcp.json")); } catch { throw new ConfigurationError(); }
     const data = await listQuotas(config, process.env.LAMPLIGHTER_MCP_KEY);
-    alerts = risks(data, targets, Date.now());
-    unavailable = false;
-  } catch {
-    if (!unavailable) console.error("额度暂时未知，将重试。保留定时复核。");
-    unavailable = true;
+    const matched = new Set(data.groups.map(g => g.provider + "/" + g.group));
+    const missing = targets.map((name, i) => matched.has(name) ? null : i + 1).filter(Boolean);
+    const incomplete = new Set();
+    alerts = risks(data, targets, Date.now(), incomplete);
+    const partial = [...incomplete].join(", ");
+    if (partial && partial !== incompleteLast) console.error("读数不全，仅监视已知窗口。组序号为 " + partial);
+    incompleteLast = partial;
+    if (missing.length) {
+      console.error("未找到额度组，请复核组名。组序号为 " + missing.join(", "));
+      if (missing.length === targets.length && readReport(report)?.done === false) {
+        process.exitCode = 78;
+        return true;
+      }
+    }
+    unavailable = 0;
+  } catch (err) {
+    if (readReport(report)?.done !== false) return;
+    if (err instanceof ConfigurationError || ++unavailable >= 3) {
+      console.error("额度监控不可用，请检查本机 MCP 配置、鉴权和连接。保留定时复核，恢复后再挂。");
+      process.exitCode = 78;
+      return true;
+    }
+    console.error("额度暂时未知，将重试。保留定时复核。");
     return;
   }
   // 查询过程中报告可能已收尾或正在替换。

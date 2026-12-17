@@ -33,7 +33,8 @@ export async function monitor(report, check, hours = 24, { now = Date.now, sleep
 // 连续三次读不到状态才报警。每次事故最多连试三次，仍失败则一小时后再试。
 export function reportCheck(notify, staleMin = 90) {
   let missing = 0;
-  let delivered;
+  let deliveredMtime;
+  let unreadableSent = false;
   let incident;
   let failures = 0;
   let retryAt = 0;
@@ -41,8 +42,8 @@ export function reportCheck(notify, staleMin = 90) {
     missing = state ? 0 : missing + 1;
     const idle = state ? (now - state.mtime) / MINUTE : 0;
     const key = missing >= 3 ? "unreadable" : idle >= staleMin ? state.mtime : undefined;
-    if (state && delivered === "unreadable") delivered = undefined;
-    if (key === undefined || key === delivered) return;
+    if (state) unreadableSent = false;
+    if (key === undefined || (state ? key === deliveredMtime : unreadableSent)) return;
     if (key !== incident) {
       incident = key;
       failures = retryAt = 0;
@@ -54,7 +55,8 @@ export function reportCheck(notify, staleMin = 90) {
       } else {
         await notify("[报告异常] AutoPilot", "连续三次无法读取报告或识别首行状态，请检查任务进度。");
       }
-      delivered = key;
+      if (state) deliveredMtime = key;
+      else unreadableSent = true;
       failures = 0;
     } catch {
       console.error("Bark 未确认送达，稍后重试。");

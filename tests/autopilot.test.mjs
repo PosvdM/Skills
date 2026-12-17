@@ -80,6 +80,11 @@ test("持续读不到报告单独报警，恢复后再次失联可再报", async
   await check({ mtime: now }, now);
   for (let i = 0; i < 3; i++) await check(null, now);
   assert.equal(notices.length, 2);
+  const old = { mtime: now - 100 * MINUTE };
+  await check(old, now);
+  for (let i = 0; i < 3; i++) await check(null, now);
+  await check(old, now);
+  assert.equal(notices.length, 4);
 });
 
 test("只查本机配置的 HTTPS 入口，禁止重定向和主动刷新", async () => {
@@ -113,12 +118,23 @@ test("预测优先，速度兜底，先重置的窗口不按预测报警", () =>
 
 test("单号、整组和 7 天窗口可独立预警，组名精确匹配", () => {
   assert.match(evaluate({ kind: "7d", remaining_percent: 10 })[0].message, /7d/);
-  assert.equal(evaluate({}, 15)[0].level, 1);
-  assert.equal(evaluate({}, 10)[0].level, 2);
+  assert.equal(evaluate({ remaining_percent: 15 }, 15)[0].level, 1);
+  assert.equal(evaluate({ remaining_percent: 10 }, 10)[1].level, 2);
   assert.deepEqual(risks(snapshot({}, 0), ["service/Group"], now), []);
   const data = snapshot({ remaining_percent: 10 }, 10);
   data.groups[0].accounts.push({ windows: [{ ...window, stale: true }] });
-  assert.equal(risks(data, targets, now).length, 1);
+  const alerts = risks(data, targets, now);
+  assert.equal(alerts.length, 2);
+  assert.match(alerts[1].message, /仅已知账号/);
+});
+
+test("停用账号不参与加权，未开始的窗口不屏蔽其他窗口", () => {
+  const data = snapshot({ remaining_percent: 12 }, 55);
+  const accounts = data.groups[0].accounts;
+  accounts.push({ credential_invalid: true, windows: [window] }, { account_suspended: true, windows: [window] });
+  assert.match(risks(data, targets, now)[0].message, /12.0%/);
+  accounts.push({ windows: [{...window, started: false}] });
+  assert.match(risks(data, targets, now)[0].message, /仅已知账号/);
 });
 
 test("未开始、缺失、过期或重置的窗口不当作耗尽", () => {
@@ -131,7 +147,9 @@ test("未开始、缺失、过期或重置的窗口不当作耗尽", () => {
 test("一组缺少读数不影响其他组", () => {
   const data = snapshot({ remaining_percent: 3 });
   data.groups.unshift({ provider: "other", group: "B", accounts: [{ windows: null }], totals: null });
-  assert.equal(risks(data, ["other/B", ...targets], now).length, 1);
+  const alerts = risks(data, ["other/B", ...targets], now);
+  assert.equal(alerts.length, 2);
+  assert.ok(alerts.every(alert => alert.message.startsWith("第 2 组")));
 });
 
 test("同一窗口只报新风险、升级和重置后的风险，不存账号名", () => {
@@ -150,11 +168,13 @@ function cli(home, script, args, mock) {
   const source = `import { homedir } from 'node:os';
     import timers from 'node:timers/promises';
     import { syncBuiltinESMExports } from 'node:module';
-    let time = Date.now();
+    const start = Date.now();
+    let time = start;
     Date.now = () => time;
     timers.setTimeout = async () => {
       console.log('waiting for next check');
-      time += 25 * 60 * 60 * 1000;
+      time += 5 * 60 * 1000;
+      if (time > start + 15 * 60 * 1000) time += 25 * 60 * 60 * 1000;
     };
     syncBuiltinESMExports();
     if (homedir() !== process.env.HOME) throw Error('unexpected test home');
@@ -174,7 +194,7 @@ test("Bark 只认成功响应，错误正文和地址不落日志", t => {
   const home = sandbox(t);
   const dir = join(home, ".agents/memory/preferences");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "README.md"), "## 自动驾驶\n- Bark 地址：`https://example.invalid/test-device`\n");
+  writeFileSync(join(dir, "README.md"), "\uFEFF## 自动驾驶\n- Bark 地址：`https://example.invalid/test-device`\n");
   const args = ["send", "@memory", "test", "body"];
   for (const code of [400, 200]) {
     const result = cli(home, "bark", args, `return {ok:true,json:async()=>({code:${code},message:'test-device'})}`);
@@ -194,12 +214,22 @@ test("预警以 75 退出，重挂去重，查询期间收尾不再报警并清�
   const run = (before, data) => cli(home, "quota", [report, ...targets], `${before}
     return {ok:true,json:async()=>({result:{content:[{text:${JSON.stringify(JSON.stringify(data))}}]}})};`);
   const low = snapshot({ remaining_percent: 4 }, 4);
+  assert.equal(run("", { groups: [] }).status, 78);
+  const offline = run("throw Error('offline');", low);
+  assert.equal(offline.status, 78);
+  assert.equal(offline.stdout.trim().split("\n").length, 2);
   const alarm = run("", low);
   assert.equal(alarm.status, 75, alarm.stderr);
   assert.match(alarm.stderr, /AutoPilot 额度预警/);
   const store = join(home, ".agents/autopilot");
   assert.doesNotMatch(readFileSync(join(store, readdirSync(store)[0]), "utf8"), /private-label|test-key/);
   const rearmed = run("", low);
+  if (process.platform === "win32") {
+    const alternate = cli(home, "quota", [report.toUpperCase(), ...targets],
+      'return {ok:true,json:async()=>({result:{content:[{text:' + JSON.stringify(JSON.stringify(low)) + '}]}})}');
+    assert.equal(alternate.status, 0, alternate.stderr);
+    assert.match(alternate.stdout, /waiting for next check/);
+  }
   assert.equal(rearmed.status, 0, rearmed.stderr);
   assert.match(rearmed.stdout, /waiting for next check/);
   assert.doesNotMatch(rearmed.stderr, /额度预警|暂时未知/);
@@ -211,4 +241,13 @@ test("预警以 75 退出，重挂去重，查询期间收尾不再报警并清�
   const closed = run("throw Error('unexpected fetch')", low);
   assert.equal(closed.status, 0);
   assert.equal(closed.stdout + closed.stderr, "");
+  writeFileSync(report, "");
+  const missing = run("", low);
+  assert.equal(missing.status, 78);
+  assert.match(missing.stderr, /读不到报告/);
+  writeFileSync(report, "状态：进行中");
+  writeFileSync(join(dir, "mcp.json"), "{}");
+  const configError = run("", low);
+  assert.equal(configError.status, 78);
+  assert.equal(configError.stdout, "");
 });

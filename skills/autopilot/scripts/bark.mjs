@@ -10,12 +10,20 @@ import { monitor, reportCheck } from "./report.mjs";
 const LINGER_MIN = 10;
 const ICON = "https://raw.githubusercontent.com/PosvdM/Skills/main/skills/autopilot/assets/icon.png";
 
+class AddressError extends Error {}
+
 function address(arg) {
   if (arg !== "@memory") return arg;
   const file = join(homedir(), ".agents/memory/preferences/README.md");
-  const section = readFileSync(file, "utf8").split(/^## /m).find(s => s.startsWith("自动驾驶"));
+  let section;
+  try {
+    section = readFileSync(file, "utf8").replace(/^\uFEFF/, "").split(/^## /m)
+      .find(s => /^自动驾驶(?:[（(]|\s|$)/.test(s));
+  } catch {
+    throw new AddressError();
+  }
   const value = section?.match(/Bark 地址[：:]\s*`(https:\/\/[^`\s]+)`/)?.[1];
-  if (!value) throw new Error("Bark 地址缺失");
+  if (!value) throw new AddressError();
   return value;
 }
 
@@ -65,7 +73,7 @@ try {
     console.error("用法：node bark.mjs send <@memory 或地址> <标题> <正文> | watch <@memory 或地址> <报告路径> [超时分钟] [最长小时]");
     process.exitCode = 2;
   }
-} catch {
-  console.error("Bark 操作失败，请检查地址、网络和服务端返回值。");
+} catch (err) {
+  console.error(err instanceof AddressError ? "无法从记忆读取 Bark 地址。" : "Bark 未确认送达，请检查网络和服务端返回值。");
   process.exitCode = 1;
 }
