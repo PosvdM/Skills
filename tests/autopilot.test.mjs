@@ -1,0 +1,214 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { MINUTE, monitor, readReport, reportCheck } from "../skills/autopilot/scripts/report.mjs";
+import { listQuotas, risks, unseen } from "../skills/autopilot/scripts/quota-check.mjs";
+
+function sandbox(t) {
+  const dir = mkdtempSync(join(tmpdir(), "autopilot test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+const now = Date.now();
+const at = mins => ({ iso: new Date(now + mins * MINUTE).toISOString() });
+const window = { kind: "5h", window: "five-hour", remaining_percent: 40, age_seconds: 1, started: true, stale: false, reset: at(60) };
+const targets = ["service/Group A"];
+function snapshot(patch = {}, total = 40) {
+  return { groups: [{ provider: "service", group: "Group A",
+    accounts: [{ account: "private-label", windows: [{ ...window, ...patch }] }],
+    totals: [{ window: "five-hour", weighted_remaining_percent: total }],
+  }] };
+}
+const evaluate = (...args) => risks(snapshot(...args), targets, now);
+
+test("报告接受 BOM、两种冒号和 CRLF，临时空文件不当作终态", t => {
+  const path = join(sandbox(t), "report.md");
+  assert.equal(readReport(path), null);
+  for (const [line, done] of [["\uFEFF状态：进行中", false], ["状态: 已完成", true], ["状态：卡住", true]]) {
+    writeFileSync(path, line + "\r\n第二行");
+    assert.equal(readReport(path).done, done);
+  }
+  for (const invalid of ["", "状态：已", "状态：已完成一半", "状态：\n已完成"]) {
+    writeFileSync(path, invalid);
+    assert.equal(readReport(path), null);
+  }
+});
+
+test("终态结束检查，最长时间有界", async t => {
+  const path = join(sandbox(t), "report.md");
+  let time = now, checks = 0;
+  const clock = { now: () => time, sleep: async ms => { time += ms; } };
+  await monitor(path, () => { checks++; }, 0.25, clock);
+  assert.equal(checks, 3);
+  writeFileSync(path, "状态：进行中");
+  await monitor(path, () => { checks++; writeFileSync(path, "状态：卡住"); }, 1, clock);
+  assert.equal(checks, 4);
+});
+
+test("通知失败后重试，成功后同一版本只报一次", async () => {
+  let calls = 0;
+  const check = reportCheck(async () => { if (++calls === 1) throw new Error("offline"); });
+  const old = { mtime: now - 91 * MINUTE };
+  await check(old, now);
+  await check(old, now + 5 * MINUTE);
+  await check(old, now + 10 * MINUTE);
+  assert.equal(calls, 2);
+  await check({ mtime: now }, now + 91 * MINUTE);
+  assert.equal(calls, 3);
+});
+
+test("多次发送失败后退避一小时", async () => {
+  let calls = 0;
+  const check = reportCheck(async () => { calls++; throw new Error(); });
+  for (let i = 0; i < 70; i += 5) await check({ mtime: now - 91 * MINUTE }, now + i * MINUTE);
+  assert.equal(calls, 3);
+  await check({ mtime: now - 91 * MINUTE }, now + 70 * MINUTE);
+  assert.equal(calls, 4);
+});
+
+test("持续读不到报告单独报警，恢复后再次失联可再报", async () => {
+  const notices = [];
+  const check = reportCheck(async title => notices.push(title));
+  for (let i = 0; i < 2; i++) await check(null, now);
+  assert.equal(notices.length, 0);
+  for (let i = 0; i < 4; i++) await check(null, now);
+  assert.deepEqual(notices, ["[报告异常] AutoPilot"]);
+  await check({ mtime: now }, now);
+  for (let i = 0; i < 3; i++) await check(null, now);
+  assert.equal(notices.length, 2);
+});
+
+test("只查本机配置的 HTTPS 入口，禁止重定向和主动刷新", async () => {
+  const server = { url: "https://example.invalid/mcp", headers: { Authorization: "Bearer ${LAMPLIGHTER_MCP_KEY}" } };
+  const config = { mcpServers: { lamplighter: server } };
+  let calls = 0;
+  const request = async (url, init) => {
+    calls++;
+    assert.equal(url, server.url);
+    assert.equal(init.redirect, "error");
+    assert.equal(init.headers.Authorization, "Bearer fake");
+    assert.deepEqual(JSON.parse(init.body).params, { name: "list_quotas", arguments: {} });
+    return { ok: true, json: async () => ({ result: { content: [{ text: JSON.stringify(snapshot()) }] } }) };
+  };
+  assert.deepEqual(await listQuotas(config, "fake", request), snapshot());
+  await assert.rejects(listQuotas(config, "", request));
+  await assert.rejects(listQuotas(config, "fake", async () => ({ ok: false })));
+  server.url = "http://example.invalid/mcp";
+  await assert.rejects(listQuotas(config, "fake", request));
+  assert.equal(calls, 1);
+});
+
+test("预测优先，速度兜底，先重置的窗口不按预测报警", () => {
+  assert.equal(evaluate({ estimated_exhaustion: at(20) })[0].level, 1);
+  assert.equal(evaluate({ estimated_exhaustion: at(10) })[0].level, 2);
+  assert.equal(evaluate({ consumption_percent_per_hour: 150 })[0].level, 1);
+  assert.deepEqual(evaluate({ estimated_exhaustion: at(30), consumption_percent_per_hour: 300 }), []);
+  assert.deepEqual(evaluate({ reset: at(1), estimated_exhaustion: at(3) }), []);
+  assert.deepEqual(evaluate({ exhausts_before_reset: false, consumption_percent_per_hour: 300 }), []);
+});
+
+test("单号、整组和 7 天窗口可独立预警，组名精确匹配", () => {
+  assert.match(evaluate({ kind: "7d", remaining_percent: 10 })[0].message, /7d/);
+  assert.equal(evaluate({}, 15)[0].level, 1);
+  assert.equal(evaluate({}, 10)[0].level, 2);
+  assert.deepEqual(risks(snapshot({}, 0), ["service/Group"], now), []);
+  const data = snapshot({ remaining_percent: 10 }, 10);
+  data.groups[0].accounts.push({ windows: [{ ...window, stale: true }] });
+  assert.equal(risks(data, targets, now).length, 1);
+});
+
+test("未开始、缺失、过期或重置的窗口不当作耗尽", () => {
+  for (const patch of [{ started: false }, { stale: true }, { remaining_percent: null }, { age_seconds: 901 },
+    { reset: at(-1) }, { read_at: at(-17) }, { kind: "other" }]) {
+    assert.deepEqual(evaluate({ remaining_percent: 0, ...patch }, 2), []);
+  }
+});
+
+test("一组缺少读数不影响其他组", () => {
+  const data = snapshot({ remaining_percent: 3 });
+  data.groups.unshift({ provider: "other", group: "B", accounts: [{ windows: null }], totals: null });
+  assert.equal(risks(data, ["other/B", ...targets], now).length, 1);
+});
+
+test("同一窗口只报新风险、升级和重置后的风险，不存账号名", () => {
+  const seen = {};
+  const warning = evaluate({ estimated_exhaustion: at(15) });
+  assert.equal(unseen(warning, seen, now).length, 1);
+  assert.equal(unseen(warning, seen, now).length, 0);
+  assert.equal(unseen(evaluate({ estimated_exhaustion: at(5) }), seen, now).length, 1);
+  assert.equal(unseen(warning, seen, now + 61 * MINUTE).length, 1);
+  assert.doesNotMatch(JSON.stringify(seen), /private-label/);
+});
+
+// 用独立 Node 进程检查真正的 CLI、退出码和重挂，不连接网络或改变电源设置。
+function cli(home, script, args, mock) {
+  const url = new URL(`../skills/autopilot/scripts/${script}.mjs`, import.meta.url);
+  const source = `import { homedir } from 'node:os';
+    import timers from 'node:timers/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    let time = Date.now();
+    Date.now = () => time;
+    timers.setTimeout = async () => {
+      console.log('waiting for next check');
+      time += 25 * 60 * 60 * 1000;
+    };
+    syncBuiltinESMExports();
+    if (homedir() !== process.env.HOME) throw Error('unexpected test home');
+    globalThis.fetch = async (url, init) => { ${mock} };
+    process.argv = [process.execPath, 'test', ...${JSON.stringify(args)}];
+    await import(${JSON.stringify(url.href)});`;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", source], {
+    encoding: "utf8", timeout: 10000,
+    env: { ...process.env, HOME: home, USERPROFILE: home, LAMPLIGHTER_MCP_KEY: "test-key" },
+  });
+  assert.ifError(result.error);
+  assert.doesNotMatch(result.stdout + result.stderr, /test-key|private-label|test-device/);
+  return result;
+}
+
+test("Bark 只认成功响应，错误正文和地址不落日志", t => {
+  const home = sandbox(t);
+  const dir = join(home, ".agents/memory/preferences");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "README.md"), "## 自动驾驶\n- Bark 地址：`https://example.invalid/test-device`\n");
+  const args = ["send", "@memory", "test", "body"];
+  for (const code of [400, 200]) {
+    const result = cli(home, "bark", args, `return {ok:true,json:async()=>({code:${code},message:'test-device'})}`);
+    assert.equal(result.status, code === 200 ? 0 : 1, result.stderr);
+  }
+});
+
+test("预警以 75 退出，重挂去重，查询期间收尾不再报警并清理记录", t => {
+  const home = sandbox(t);
+  const dir = join(home, ".pi/agent");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "mcp.json"), JSON.stringify({ mcpServers: { lamplighter: {
+    url: "https://example.invalid/mcp", headers: { Authorization: "Bearer ${LAMPLIGHTER_MCP_KEY}" },
+  } } }));
+  const report = join(home, "progress.md");
+  writeFileSync(report, "状态：进行中");
+  const run = (before, data) => cli(home, "quota", [report, ...targets], `${before}
+    return {ok:true,json:async()=>({result:{content:[{text:${JSON.stringify(JSON.stringify(data))}}]}})};`);
+  const low = snapshot({ remaining_percent: 4 }, 4);
+  const alarm = run("", low);
+  assert.equal(alarm.status, 75, alarm.stderr);
+  assert.match(alarm.stderr, /AutoPilot 额度预警/);
+  const store = join(home, ".agents/autopilot");
+  assert.doesNotMatch(readFileSync(join(store, readdirSync(store)[0]), "utf8"), /private-label|test-key/);
+  const rearmed = run("", low);
+  assert.equal(rearmed.status, 0, rearmed.stderr);
+  assert.match(rearmed.stdout, /waiting for next check/);
+  assert.doesNotMatch(rearmed.stderr, /额度预警|暂时未知/);
+  const done = `const {writeFileSync}=await import('node:fs');writeFileSync(process.argv[2], '状态：已完成');`;
+  const end = run(done, snapshot({ window: "another", remaining_percent: 0 }));
+  assert.equal(end.status, 0, end.stderr);
+  assert.doesNotMatch(end.stderr, /额度预警/);
+  assert.deepEqual(readdirSync(store), []);
+  const closed = run("throw Error('unexpected fetch')", low);
+  assert.equal(closed.status, 0);
+  assert.equal(closed.stdout + closed.stderr, "");
+});
