@@ -17,6 +17,7 @@ param(
   [switch]$Relaunched
 )
 
+$ErrorActionPreference = 'Stop'
 if (-not $Relaunched) {
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = (Get-Process -Id $PID).Path
@@ -24,8 +25,16 @@ if (-not $Relaunched) {
     "-WatchPid $WatchPid -LingerMinutes $LingerMinutes -Relaunched"
   $psi.UseShellExecute = $false
   $psi.CreateNoWindow = $true
-  [void][System.Diagnostics.Process]::Start($psi)
-  exit
+  # 等实际持有请求的进程回报结果，不能把进程启动当作请求成功。
+  $psi.RedirectStandardOutput = $true
+  $helper = [System.Diagnostics.Process]::Start($psi)
+  try {
+    $ready = $helper.StandardOutput.ReadLineAsync()
+    if (-not $ready.Wait(15000) -or $ready.Result -ne 'ready') { exit 1 }
+  } finally {
+    $helper.Dispose()
+  }
+  exit 0
 }
 
 Add-Type -Namespace AutoPilot -Name Power -MemberDefinition @'
@@ -46,8 +55,14 @@ if ($request -eq [IntPtr]::Zero -or $request -eq [IntPtr]-1) {
   Write-Error "PowerCreateRequest 失败"
   exit 1
 }
-[void][AutoPilot.Power]::PowerSetRequest($request, 1) # PowerRequestSystemRequired
-[void][AutoPilot.Power]::PowerSetRequest($request, 3) # PowerRequestExecutionRequired
+$system = [AutoPilot.Power]::PowerSetRequest($request, 1)    # PowerRequestSystemRequired
+$execution = [AutoPilot.Power]::PowerSetRequest($request, 3) # PowerRequestExecutionRequired
+if ($system -and $execution) {
+  [Console]::WriteLine('ready')
+} else {
+  [Console]::WriteLine('incomplete')
+  if (-not $system -and -not $execution) { exit 1 }
+}
 
 Wait-Process -Id $WatchPid -ErrorAction SilentlyContinue
 Start-Sleep -Seconds ($LingerMinutes * 60)

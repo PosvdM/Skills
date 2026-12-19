@@ -25,6 +25,8 @@ try {
   if (err.code !== "ENOENT") console.error("无法读取去重记录，本次可能重复提醒。");
 }
 
+// 查询期间可能转入等待，发送预警前再核实一次。
+const active = state => state?.done === false && (state.resumeAt ?? 0) <= Date.now();
 let unavailable = 0;
 let unreadable = 0;
 let incompleteLast = "";
@@ -36,6 +38,7 @@ await monitor(report, async state => {
     return true;
   }
   unreadable = 0;
+  if (!active(state)) return;
   let alerts;
   try {
     let config;
@@ -50,14 +53,14 @@ await monitor(report, async state => {
     incompleteLast = partial;
     if (missing.length) {
       console.error("未找到额度组，请复核组名。组序号为 " + missing.join(", "));
-      if (missing.length === targets.length && readReport(report)?.done === false) {
+      if (missing.length === targets.length && active(readReport(report))) {
         process.exitCode = 78;
         return true;
       }
     }
     unavailable = 0;
   } catch (err) {
-    if (readReport(report)?.done !== false) return;
+    if (!active(readReport(report))) return;
     if (err instanceof ConfigurationError || ++unavailable >= 3) {
       console.error("额度监控不可用，请检查本机 MCP 配置、鉴权和连接。保留定时复核，恢复后再挂。");
       process.exitCode = 78;
@@ -68,7 +71,7 @@ await monitor(report, async state => {
   }
   // 查询过程中报告可能已收尾或正在替换。
   const current = readReport(report);
-  if (!current || current.done) return current?.done;
+  if (!active(current)) return current?.done;
   const messages = unseen(alerts, seen, Date.now());
   if (!messages.length) return;
   try {

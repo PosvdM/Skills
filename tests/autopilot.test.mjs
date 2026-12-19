@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MINUTE, monitor, readReport, reportCheck } from "../skills/autopilot/scripts/report.mjs";
@@ -47,6 +47,56 @@ test("终态结束检查，最长时间有界", async t => {
   writeFileSync(path, "状态：进行中");
   await monitor(path, () => { checks++; writeFileSync(path, "状态：卡住"); }, 1, clock);
   assert.equal(checks, 4);
+});
+
+test("等三小时续做时保持看门狗，恢复后按报告时间检查，完成后退出", async t => {
+  const path = join(sandbox(t), "report.md");
+  const start = Date.parse("2026-12-19T18:59:44+08:00");
+  const resumeAt = Date.parse("2026-12-19T22:03:26+08:00");
+  let time = start;
+  const notices = [];
+  const write = status => {
+    writeFileSync(path, status);
+    utimesSync(path, time / 1000, time / 1000);
+  };
+  write("\uFEFF状态：进行中\r\n续做时间：2026-12-19T22:03:26+08:00\r\n正文");
+  assert.equal(readReport(path).resumeAt, resumeAt);
+  await monitor(path, reportCheck(async title => notices.push([title, time])), 6, {
+    now: () => time,
+    sleep: async ms => {
+      const last = time;
+      time += ms;
+      if (last < resumeAt && time >= resumeAt) write("状态：进行中");
+      if (time >= resumeAt + 100 * MINUTE) write("状态：已完成");
+    },
+  });
+  assert.equal(time, start + 285 * MINUTE);
+  assert.deepEqual(notices, [["[可能停了] AutoPilot", start + 275 * MINUTE]]);
+});
+
+test("续做逾期十分钟才提醒，改期、取消和终态以报告头为准", async t => {
+  const path = join(sandbox(t), "report.md");
+  const write = (mins, status = "进行中") => {
+    writeFileSync(path, `状态：${status}\n续做时间：${at(mins).iso}`);
+    return readReport(path);
+  };
+  const notices = [];
+  const check = reportCheck(async title => notices.push(title));
+  await check(write(180), now + 120 * MINUTE);
+  const later = write(240);
+  await check(later, now + 249 * MINUTE);
+  assert.deepEqual(notices, []);
+  await check(later, now + 250 * MINUTE);
+  await check(write(240), now + 255 * MINUTE);
+  assert.deepEqual(notices, ["[未按时续做] AutoPilot"]);
+  for (const status of ["已完成", "卡住"]) {
+    assert.equal(write(300, status).done, true);
+    await monitor(path, () => assert.fail("终态仍在检查"));
+  }
+  for (const line of ["", "续做时间：无", "续做时间：2026-12-20T22:03:26", `正文\n续做时间：${at(300).iso}`]) {
+    writeFileSync(path, "状态：进行中\n" + line);
+    assert.equal(readReport(path).resumeAt, undefined);
+  }
 });
 
 test("通知失败后重试，成功后同一版本只报一次", async () => {
@@ -168,6 +218,15 @@ function cli(home, script, args, mock) {
   const source = `import { homedir } from 'node:os';
     import timers from 'node:timers/promises';
     import { syncBuiltinESMExports } from 'node:module';
+    import childProcess from 'node:child_process';
+    import { EventEmitter } from 'node:events';
+    childProcess.spawn = () => {
+      console.log('mock keep awake');
+      const child = new EventEmitter();
+      child.unref = () => {};
+      queueMicrotask(() => child.emit('exit', 0));
+      return child;
+    };
     const start = Date.now();
     let time = start;
     Date.now = () => time;
@@ -202,6 +261,18 @@ test("Bark 只认成功响应，错误正文和地址不落日志", t => {
   }
 });
 
+test("没有 Bark 地址也能启动报告看门狗和防睡眠", t => {
+  const home = sandbox(t);
+  const report = join(home, "wait.md");
+  writeFileSync(report, `状态：进行中\n续做时间：${at(190).iso}`);
+  const result = cli(home, "bark", ["watch", "@memory", report], "throw Error('unexpected fetch')");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /Bark 地址/);
+  assert.match(result.stdout, /waiting for next check/);
+  if (["win32", "darwin"].includes(process.platform)) assert.match(result.stdout, /mock keep awake/);
+  if (process.platform === "win32") assert.match(result.stdout, /Windows 已接受防睡眠请求/);
+});
+
 test("预警以 75 退出，重挂去重，查询期间收尾不再报警并清理记录", t => {
   const home = sandbox(t);
   const dir = join(home, ".pi/agent");
@@ -215,6 +286,17 @@ test("预警以 75 退出，重挂去重，查询期间收尾不再报警并清�
     return {ok:true,json:async()=>({result:{content:[{text:${JSON.stringify(JSON.stringify(data))}}]}})};`);
   const low = snapshot({ remaining_percent: 4 }, 4);
   assert.equal(run("", { groups: [] }).status, 78);
+  writeFileSync(report, `状态：进行中\n续做时间：${at(10).iso}`);
+  const waiting = run("console.log('quota query');", { groups: [] });
+  assert.equal(waiting.status, 78);
+  assert.deepEqual(waiting.stdout.trim().split(/\r?\n/), ["waiting for next check", "waiting for next check", "quota query"]);
+  writeFileSync(report, "状态：进行中");
+  const pause = `const {writeFileSync}=await import('node:fs');
+    writeFileSync(process.argv[2], '状态：进行中\\n续做时间：${at(180).iso}');`;
+  const paused = run(pause, low);
+  assert.equal(paused.status, 0, paused.stderr);
+  assert.doesNotMatch(paused.stderr, /额度预警/);
+  writeFileSync(report, "状态：进行中");
   const offline = run("throw Error('offline');", low);
   assert.equal(offline.status, 78);
   assert.equal(offline.stdout.trim().split("\n").length, 2);

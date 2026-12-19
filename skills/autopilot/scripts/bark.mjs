@@ -45,8 +45,7 @@ function keepAwake() {
       stdio: "ignore",
     }).on("error", () => console.error("无法启动 caffeinate")).unref();
   } else if (process.platform === "win32") {
-    // keep-awake.ps1 先重新启动自己再退出（原因见该文件开头）。不调 unref：看门狗若很快退出，要等它
-    // 把自己启动起来再退出，否则它会被一起结束。
+    // 等启动进程确认电源请求后再允许 Node 退出，保留收尾期间的防睡眠。
     const script = join(dirname(fileURLToPath(import.meta.url)), "keep-awake.ps1");
     spawn(
       "powershell.exe",
@@ -54,7 +53,11 @@ function keepAwake() {
         "-LingerMinutes", String(LINGER_MIN)],
       { stdio: "ignore", windowsHide: true },
     )
-      .on("error", (err) => console.error(`无法启动 keep-awake.ps1：${err.message}`));
+      .on("error", err => console.error(`无法启动 keep-awake.ps1：${err.message}`))
+      .on("exit", code => {
+        if (code === 0) console.log("Windows 已接受防睡眠请求。");
+        else console.error("Windows 未确认全部防睡眠请求，请检查 keep-awake.ps1 和电源策略。");
+      });
   }
 }
 
@@ -65,10 +68,16 @@ try {
   if (cmd === "send" && target && args.length >= 2) {
     await send(address(target), args[0], args.slice(1).join(" "));
   } else if (cmd === "watch" && target && args[0] && [staleMin, hours].every(n => Number.isFinite(n) && n > 0)) {
-    const url = address(target);
     keepAwake();
+    let url;
+    try {
+      url = address(target);
+    } catch (err) {
+      if (!(err instanceof AddressError)) throw err;
+      console.error("无法从记忆读取 Bark 地址。继续监视报告，跳过手机通知。");
+    }
     const notify = (title, body) => send(url, title, body + " 报告文件为 " + basename(args[0]));
-    await monitor(args[0], reportCheck(notify, staleMin), hours);
+    await monitor(args[0], url ? reportCheck(notify, staleMin) : () => {}, hours);
   } else {
     console.error("用法：node bark.mjs send <@memory 或地址> <标题> <正文> | watch <@memory 或地址> <报告路径> [超时分钟] [最长小时]");
     process.exitCode = 2;
