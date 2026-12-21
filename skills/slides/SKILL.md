@@ -1,6 +1,6 @@
 ---
 name: slides
-description: 做演讲、宣讲 PPT 时使用。在对话里定好内容后手写 SVG 页面，用 PPT Master 的脚本检查并导出可编辑的 PPTX，不走 PPT Master 的完整流程。
+description: 制作演讲、宣讲 PPT 或修改已有的 slides 项目时使用。在对话里定好内容后手写 SVG 页面，用 PPT Master 的脚本检查并导出可编辑的 PPTX，不走 PPT Master 的完整流程。
 ---
 
 # 做 PPT
@@ -19,19 +19,55 @@ description: 做演讲、宣讲 PPT 时使用。在对话里定好内容后手�
 - 页面文字和讲稿用书面语，按 plain-language 写。页面上不放操作说明，也不放提醒演讲者的话。
 - 文字和遮罩不挡住图里的主体。
 
-## 流程
+## 定稿
 
-下文 `PM` 指 PPT Master 的目录 `~/.agents/skills/ppt-master`。第一次在本机使用时，先检查是否装好了 `PM/requirements.txt` 中的 Python 包，缺少时在运行下列脚本所用的 Python 环境中运行 `python3 -m pip install -r PM/requirements.txt`；系统 Python 拒绝安装时，先建虚拟环境，之后都用它运行脚本。
+先看现有材料，再和用户定下受众、时长、主线、逐页大纲（每页讲什么、用哪张图）、配色和字体。只问还缺的信息。缺图时指出哪一页缺什么，和用户商量补图或调整大纲。用户确认后一直做到导出，中间不再停下来确认。
 
-1. 在对话里和用户定下：受众、时长、主线、逐页大纲（每页讲什么、用哪张图）、配色和字体。缺图先告诉用户。用户确认后一直做到导出，中间不再停下来确认。
-2. 建项目：`python3 PM/scripts/project_manager.py init <名字> --format ppt169 --dir <放项目的目录>`。
-3. 写页面前读 `PM/references/shared-standards-core.md` 第 1 节和第 4 节，里面是导出对 SVG 写法的限制。PPT Master 的其他 references 和 workflows 不读。
-4. 页面手写成 SVG，画布 1280×720，存到 `svg_output/`，文件名用 `01_封面.svg` 这种格式。图片放在 `images/`。
-5. 每写完几页就用本机 Chrome 的无头模式截图，自己看一遍（Chrome 的位置见记忆里的机器文件）：
-   `<Chrome> --headless=new --disable-gpu --hide-scrollbars --window-size=1280,720 --screenshot=<输出.png> "file://<项目>/svg_output/<页>.svg"`
-   Chrome 偶尔会退出却不写文件，没生成图片就重试。
-6. 讲稿写在 `notes/total.md`：每页一节，以 `# 01_封面` 这种和 SVG 同名的标题开头，节与节之间用 `---` 分隔。写完运行 `python3 PM/scripts/total_md_split.py <项目>`。
-7. 检查：`python3 PM/scripts/svg_quality_checker.py <项目> --quick-generate --canonical-authoring --stage final`，有问题改 SVG 后重跑。
-8. 导出：`python3 PM/scripts/svg_to_pptx.py <项目> --quick-generate --with-notes`，成品在 `exports/`。
-9. 用户要动画时，用 `PM/scripts/animation_config.py` 写 `animations.json`，再重新导出。
-10. 把成品的路径交给用户，请用户在 PowerPoint 里打开看效果。
+修改已有项目时，沿用用户确认过的内容和样式，从受影响的步骤继续。增删或调换页面后，按新顺序核对文件名、讲稿和动画。
+
+## 项目和环境
+
+用同一个 Python 环境运行脚本，缺包时按 PPT Master 的 `requirements.txt` 在虚拟环境中补所需依赖。脚本参数不符时先查本机版本的 `--help`。
+
+只在新建项目时执行 `init`。把 `P` 设为命令输出的项目目录或已有项目的绝对路径。
+
+```bash
+PM="$HOME/.agents/skills/ppt-master"
+python3 "$PM/scripts/project_manager.py" init "<名字>" --format ppt169 --quick-generate --dir "<父目录>"
+P="<实际项目目录>"
+```
+
+## 写页面和预览
+
+1. 只读 `$PM/references/shared-standards-core.md` 第 1–4 节，按其中的 SVG 限制手写页面。按放映设备选字体。建 `images/` 存图片，从 SVG 用 `../images/文件名` 引用。
+2. 在 `svg_output/` 下按顺序命名，如 `01_封面.svg`。根元素写 `viewBox="0 0 1280 720"`、页面语言 `lang` 和 `data-pptx-page-role`（`cover`、`toc`、`section`、`content` 或 `ending`）。按讲解单元分组，给每个顶层 `<g>` 写页内唯一的 `id` 和对应的 `data-pptx-bounds="x y 宽 高"`。
+3. 写完第一页就运行下文的 SVG 检查命令，把 `--stage final` 换成 `--stage first-page`，先解决会影响后续页面的问题。
+4. 每写完几页，用本机 Chrome 无头模式逐页截图（路径见记忆里的机器文件），查看图片裁切、文字换行、遮挡和越界。修改后换新文件名重新截图，没生成图片就重试。
+
+```bash
+"<Chrome>" --headless=new --disable-gpu --hide-scrollbars --window-size=1280,720 --screenshot="<输出绝对路径.png>" "file://$P/svg_output/01_封面.svg"
+```
+
+## 讲稿和动画
+
+在 `notes/total.md` 写讲稿，每页一节，用去掉扩展名的 SVG 文件名作一级标题，如 `# 01_封面`。节与节之间用 `---` 分隔。按演讲顺序通读，核对衔接和预计时长。写完或改稿后拆分，确认每页都有对应的讲稿：
+
+```bash
+python3 "$PM/scripts/total_md_split.py" "$P"
+```
+
+用户要动画或需保留原有动画时：
+
+1. 沿用项目的 `animations.json`。没有时用 `python3 "$PM/scripts/animation_config.py" scaffold "$P" --auto-plan` 生成初稿。
+2. 按讲稿核对各组的出场顺序和触发方式，运行 `python3 "$PM/scripts/animation_config.py" validate "$P"`。导出时去掉 `--no-animations`。
+
+## 检查和交付
+
+```bash
+python3 "$PM/scripts/svg_quality_checker.py" "$P" --quick-generate --canonical-authoring --stage final --receipt json
+python3 "$PM/scripts/svg_to_pptx.py" "$P" --quick-generate --with-notes --no-animations
+```
+
+- 必须保留 `--receipt json` 写出检查报告。检查通过后再导出；改过 SVG 就重跑最终检查，导出器会核对报告与当前文件是否匹配。
+- 确认 `[POSTFLIGHT]` 通过，核对 `[REPORT]` 指向的报告中的页数和备注数。用 `python-pptx` 读回成品，核对页序、图片和讲稿，确认文字可编辑。
+- 把本次 `[PPTX]` 指向的成品和 `notes/total.md` 交给用户。Chrome 截图只预览源 SVG，请用户在 PowerPoint 里确认实际放映效果。
