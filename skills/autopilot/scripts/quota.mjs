@@ -1,14 +1,15 @@
 #!/usr/bin/env node
-// 在姐姐的对话中单独启动。Keel 默认会把失败任务的末尾输出送回发起对话。
+// 在主会话的独立终端中运行，每次预警后退出，复核后按需重新登记。
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { monitor, readReport } from "./report.mjs";
+import { readReport } from "./report.mjs";
+import { argumentsOf, supervise } from "./wakeup.mjs";
 import { ConfigurationError, digest, listQuotas, risks, unseen } from "./quota-check.mjs";
 
-const [report, ...targets] = process.argv.slice(2);
+const { id, args: [report, ...targets] } = argumentsOf(process.argv.slice(2));
 if (!report || !targets.length || targets.some(s => !s.includes("/"))) {
-  console.error("用法：node quota.mjs <报告路径> <provider/group> [更多额度组...]");
+  console.error("用法：node quota.mjs [--wake <登记号>] <报告路径> <provider/group> [更多额度组...]");
   process.exit(2);
 }
 
@@ -30,7 +31,7 @@ const active = state => state?.done === false && (state.resumeAt ?? 0) <= Date.n
 let unavailable = 0;
 let unreadable = 0;
 let incompleteLast = "";
-await monitor(report, async state => {
+const result = await supervise(id, report, async state => {
   if (!state) {
     if (++unreadable < 3) return;
     console.error("连续三次读不到报告，请核对路径和首行，恢复后再挂额度检查。");
@@ -42,7 +43,7 @@ await monitor(report, async state => {
   let alerts;
   try {
     let config;
-    try { config = readJSON(join(home, ".pi/agent/mcp.json")); } catch { throw new ConfigurationError(); }
+    try { config = readJSON(join(home, ".config/pi/mcp/lamplighter.json")); } catch { throw new ConfigurationError(); }
     const data = await listQuotas(config, process.env.LAMPLIGHTER_MCP_KEY);
     const matched = new Set(data.groups.map(g => g.provider + "/" + g.group));
     const missing = targets.map((name, i) => matched.has(name) ? null : i + 1).filter(Boolean);
@@ -71,7 +72,8 @@ await monitor(report, async state => {
   }
   // 查询过程中报告可能已收尾或正在替换。
   const current = readReport(report);
-  if (!active(current)) return current?.done;
+  if (current?.done) return "done";
+  if (!active(current)) return;
   const messages = unseen(alerts, seen, Date.now());
   if (!messages.length) return;
   try {
@@ -85,4 +87,4 @@ await monitor(report, async state => {
   process.exitCode = 75;
   return true;
 });
-if (readReport(report)?.done) rmSync(stateFile, { force: true });
+if (result === "done" || readReport(report)?.done) rmSync(stateFile, { force: true });

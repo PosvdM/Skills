@@ -3,16 +3,14 @@ import { MINUTE } from "./report.mjs";
 
 export const digest = value => createHash("sha256").update(value).digest("hex");
 
-// Lamplighter 的独立 /mcp 支持无会话的 tools/call。只使用本机 pi 已配置的入口。
+// Lamplighter 的独立 /mcp 支持无会话的 tools/call。只使用本机指定的 HTTPS 地址。
 export class ConfigurationError extends Error {}
 
 export async function listQuotas(config, key, request = fetch) {
-  const server = config?.mcpServers?.lamplighter;
   let url;
-  try { url = new URL(server?.url); } catch { throw new ConfigurationError(); }
-  if (!key || server?.headers?.Authorization !== "Bearer ${LAMPLIGHTER_MCP_KEY}" ||
-      url.protocol !== "https:") throw new ConfigurationError();
-  const response = await request(server.url, {
+  try { url = new URL(config?.url); } catch { throw new ConfigurationError(); }
+  if (!key || url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new ConfigurationError();
+  const response = await request(url.href, {
     method: "POST",
     redirect: "error",
     signal: AbortSignal.timeout(15_000),

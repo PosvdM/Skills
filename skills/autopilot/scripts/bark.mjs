@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { monitor, reportCheck } from "./report.mjs";
+import { reportCheck } from "./report.mjs";
+import { argumentsOf, supervise } from "./wakeup.mjs";
 
 const LINGER_MIN = 10;
 const ICON = "https://raw.githubusercontent.com/PosvdM/Skills/main/skills/autopilot/assets/icon.png";
@@ -61,7 +62,7 @@ function keepAwake() {
   }
 }
 
-const [cmd, target, ...args] = process.argv.slice(2);
+const { id, args: [cmd, target, ...args] } = argumentsOf(process.argv.slice(2));
 const staleMin = Number(args[1] ?? 90);
 const hours = Number(args[2] ?? 24);
 try {
@@ -77,9 +78,9 @@ try {
       console.error("无法从记忆读取 Bark 地址。继续监视报告，跳过手机通知。");
     }
     const notify = (title, body) => send(url, title, body + " 报告文件为 " + basename(args[0]));
-    await monitor(args[0], url ? reportCheck(notify, staleMin) : () => {}, hours);
+    await supervise(id, args[0], url ? reportCheck(notify, staleMin) : () => {}, hours);
   } else {
-    console.error("用法：node bark.mjs send <@memory 或地址> <标题> <正文> | watch <@memory 或地址> <报告路径> [超时分钟] [最长小时]");
+    console.error("用法：node bark.mjs send <@memory 或地址> <标题> <正文> | [--wake <登记号>] watch <@memory 或地址> <报告路径> [超时分钟] [最长小时]");
     process.exitCode = 2;
   }
 } catch (err) {

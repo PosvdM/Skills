@@ -1,6 +1,6 @@
 # Cross-Agent Personal Skills
 
-我的跨 Agent 个人 Skills 清单和安装入口，适用于 Claude Code、Codex、Antigravity、Cursor 等支持 Agent Skills 的客户端。Skills 统一安装到 `~/.agents/skills/`，其他 Agent 通过目录链接共用。各客户端自带的系统或内置 Skills 不归本仓库管理。
+我的跨 Agent 个人 Skills 清单和安装入口，适用于 Claude Code、Codex、Pi Roam、Antigravity、Cursor 等支持 Agent Skills 的客户端。Skills 统一安装到 `~/.agents/skills/`，其他 Agent 通过目录链接共用。各客户端自带的系统或内置 Skills 不归本仓库管理。依赖特定客户端的 Skill 以各自的说明为准。安装 Skill 不会安装 Pi Roam 插件或配置外部服务。
 
 ## 安装和更新
 

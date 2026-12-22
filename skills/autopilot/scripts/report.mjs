@@ -31,8 +31,10 @@ export async function monitor(report, check, hours = 24, { now = Date.now, sleep
   const end = now() + hours * 60 * MINUTE;
   while (now() < end) {
     const state = readReport(report);
-    if (state?.done) return;
-    if (await check(state, now())) return;
+    // 保留已确认的终态。报告随后被替换时，调用方仍能区分正常结束和异常退出。
+    if (state?.done) return "done";
+    const stop = await check(state, now());
+    if (stop) return stop;
     await sleep(Math.max(0, Math.min(5 * MINUTE, end - now())));
   }
 }
