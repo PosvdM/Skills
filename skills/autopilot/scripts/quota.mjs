@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // 在主会话的独立终端中运行，每次预警后退出，复核后按需重新登记。
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { readReport } from "./report.mjs";
 import { argumentsOf, supervise } from "./wakeup.mjs";
-import { ConfigurationError, digest, listQuotas, risks, unseen } from "./quota-check.mjs";
+import { ConfigurationError, connection, digest, listQuotas, readJSON, risks, unseen } from "./quota-check.mjs";
 
 const { id, args: [report, ...targets] } = argumentsOf(process.argv.slice(2));
 if (!report || !targets.length || targets.some(s => !s.includes("/"))) {
@@ -17,7 +17,6 @@ const home = homedir();
 const path = resolve(report);
 const reportKey = process.platform === "win32" ? path.toLowerCase() : path;
 const stateFile = join(home, ".agents/autopilot", `quota-${digest(reportKey)}.json`);
-const readJSON = path => JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
 let seen = {};
 try {
   const saved = readJSON(stateFile);
@@ -42,9 +41,8 @@ const result = await supervise(id, report, async state => {
   if (!active(state)) return;
   let alerts;
   try {
-    let config;
-    try { config = readJSON(join(home, ".config/pi/mcp/lamplighter.json")); } catch { throw new ConfigurationError(); }
-    const data = await listQuotas(config, process.env.LAMPLIGHTER_MCP_KEY);
+    const { config, key } = connection(home, process.env.LAMPLIGHTER_MCP_KEY);
+    const data = await listQuotas(config, key);
     const matched = new Set(data.groups.map(g => g.provider + "/" + g.group));
     const missing = targets.map((name, i) => matched.has(name) ? null : i + 1).filter(Boolean);
     const incomplete = new Set();

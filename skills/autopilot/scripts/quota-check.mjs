@@ -1,11 +1,31 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { MINUTE } from "./report.mjs";
 
 export const digest = value => createHash("sha256").update(value).digest("hex");
 
-// Lamplighter 的独立 /mcp 支持无会话的 tools/call。只使用本机指定的 HTTPS 地址。
+export const readJSON = path => JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
+
 export class ConfigurationError extends Error {}
 
+// 有 `from` 时，地址和密钥取自该文件的 lamplighter 条目，不必在环境变量里另存密钥。
+// 地址和请求头里未展开的 ${NAME} 按配置错误处理，避免把密钥发往错误的地址。
+export function connection(home, key) {
+  try {
+    const config = readJSON(join(home, ".config/pi/mcp/lamplighter.json"));
+    if (config.from === undefined) return { config, key };
+    const { url, headers } = readJSON(resolve(home, config.from.replace(/^~[\\/]/, ""))).mcpServers.lamplighter;
+    const auth = headers.Authorization;
+    if ([url, auth].some(s => typeof s !== "string" || s.includes("${"))) throw new ConfigurationError();
+    const [, token] = /^Bearer (\S+)$/.exec(auth);
+    return { config: { url }, key: token };
+  } catch {
+    throw new ConfigurationError();
+  }
+}
+
+// Lamplighter 的独立 /mcp 支持无会话的 tools/call。只使用本机指定的 HTTPS 地址。
 export async function listQuotas(config, key, request = fetch) {
   let url;
   try { url = new URL(config?.url); } catch { throw new ConfigurationError(); }

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MINUTE, monitor, readReport, reportCheck } from "../skills/autopilot/scripts/report.mjs";
-import { listQuotas, risks, unseen } from "../skills/autopilot/scripts/quota-check.mjs";
+import { ConfigurationError, connection, listQuotas, risks, unseen } from "../skills/autopilot/scripts/quota-check.mjs";
 
 function sandbox(t) {
   const dir = mkdtempSync(join(tmpdir(), "autopilot test-"));
@@ -156,6 +156,39 @@ test("只查本机配置的 HTTPS 入口，禁止重定向和主动刷新", asyn
     await assert.rejects(listQuotas({ url }, "fake", request));
   }
   assert.equal(calls, 1);
+});
+
+test("地址和密钥可取自 pi 的 MCP 配置，读不到有效值时按配置错误处理", t => {
+  const home = sandbox(t);
+  const dir = join(home, ".config/pi/mcp");
+  const pi = join(home, "pi mcp.json");
+  const url = "https://example.invalid/mcp";
+  const configure = value => writeFileSync(join(dir, "lamplighter.json"), "\uFEFF" + JSON.stringify(value));
+  const entry = (Authorization, address = url) =>
+    writeFileSync(pi, "\uFEFF" + JSON.stringify({ mcpServers: { lamplighter: { url: address, headers: { Authorization } } } }));
+  const rejects = () => assert.throws(() => connection(home, "env-key"), ConfigurationError);
+  mkdirSync(dir, { recursive: true });
+  configure({ url });
+  assert.deepEqual(connection(home, "env-key"), { config: { url }, key: "env-key" });
+  entry("Bearer file-key");
+  for (const from of ["~/pi mcp.json", "~\\pi mcp.json", pi]) {
+    configure({ from });
+    assert.deepEqual(connection(home, "env-key"), { config: { url }, key: "file-key" });
+  }
+  for (const value of ["Bearer ${LAMPLIGHTER_MCP_KEY}", "Bearer ", "file-key", ["Bearer file-key"], undefined]) {
+    entry(value);
+    rejects();
+  }
+  for (const address of ["https://${HOST}/mcp", "https://example.invalid/${PATH}", null]) {
+    entry("Bearer file-key", address);
+    rejects();
+  }
+  writeFileSync(pi, "{}");
+  rejects();
+  for (const from of ["~/missing.json", "", 1, null]) {
+    configure({ from });
+    rejects();
+  }
 });
 
 test("预测优先，速度兜底，先重置的窗口不按预测报警", () => {
@@ -331,6 +364,41 @@ test("预警以 75 退出，重挂去重，查询期间收尾不再报警并清�
   const configError = run("", low);
   assert.equal(configError.status, 78);
   assert.equal(configError.stdout, "");
+});
+
+test("额度脚本用文件里的密钥查询，每次重读配置，出错时不泄露来源", t => {
+  const home = sandbox(t);
+  const dir = join(home, ".config/pi/mcp");
+  const pi = join(home, "pi-source.json");
+  const report = join(home, "progress.md");
+  const entry = Authorization => JSON.stringify({ mcpServers: { lamplighter: { url: "https://example.invalid/mcp", headers: { Authorization } } } });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "lamplighter.json"), JSON.stringify({ from: "~/pi-source.json" }));
+  writeFileSync(report, "状态：进行中");
+  const run = mock => {
+    const result = cli(home, "quota", [report, ...targets], `console.log('quota query');${mock}`);
+    assert.doesNotMatch(result.stdout + result.stderr, /file-key|pi-source|example\.invalid|NAME/);
+    return result;
+  };
+  const broken = entry("Bearer ${NAME}");
+  // 首次查询时改坏来源，下次检查应立即退出。
+  writeFileSync(pi, entry("Bearer file-key"));
+  const changed = run(`const {writeFileSync}=await import('node:fs');
+    writeFileSync(${JSON.stringify(pi)}, ${JSON.stringify(broken)});throw Error('offline');`);
+  assert.equal(changed.status, 78, changed.stderr);
+  assert.deepEqual(changed.stdout.trim().split(/\r?\n/), ["quota query", "waiting for next check"]);
+  // 环境变量有密钥也不回退，不发请求。坏 JSON 和缺文件的原始错误带有片段或路径。
+  for (const source of [broken, "Bearer file-key", null]) {
+    if (source === null) rmSync(pi);
+    else writeFileSync(pi, source);
+    const invalid = run("");
+    assert.equal(invalid.status, 78);
+    assert.equal(invalid.stdout, "");
+  }
+  writeFileSync(pi, entry("Bearer file-key"));
+  const alarm = run(`if (init.headers.Authorization !== 'Bearer file-key') throw Error('wrong key');
+    return {ok:true,json:async()=>({result:{content:[{text:${JSON.stringify(JSON.stringify(snapshot({ remaining_percent: 4 }, 4)))}}]}})};`);
+  assert.equal(alarm.status, 75, alarm.stderr);
 });
 
 test("Roam 只收到固定信号，预警、故障、终态和登记号各自独立", t => {
