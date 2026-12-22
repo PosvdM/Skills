@@ -138,12 +138,11 @@ test("持续读不到报告单独报警，恢复后再次失联可再报", async
 });
 
 test("只查本机配置的 HTTPS 入口，禁止重定向和主动刷新", async () => {
-  const server = { url: "https://example.invalid/mcp", headers: { Authorization: "Bearer ${LAMPLIGHTER_MCP_KEY}" } };
-  const config = { mcpServers: { lamplighter: server } };
+  const config = { url: "https://example.invalid/mcp" };
   let calls = 0;
   const request = async (url, init) => {
     calls++;
-    assert.equal(url, server.url);
+    assert.equal(url, config.url);
     assert.equal(init.redirect, "error");
     assert.equal(init.headers.Authorization, "Bearer fake");
     assert.deepEqual(JSON.parse(init.body).params, { name: "list_quotas", arguments: {} });
@@ -152,8 +151,10 @@ test("只查本机配置的 HTTPS 入口，禁止重定向和主动刷新", asyn
   assert.deepEqual(await listQuotas(config, "fake", request), snapshot());
   await assert.rejects(listQuotas(config, "", request));
   await assert.rejects(listQuotas(config, "fake", async () => ({ ok: false })));
-  server.url = "http://example.invalid/mcp";
-  await assert.rejects(listQuotas(config, "fake", request));
+  for (const url of ["http://example.invalid/mcp", "https://example.invalid/mcp?x=1",
+    "https://user@example.invalid/mcp", "https://example.invalid/mcp#fragment"]) {
+    await assert.rejects(listQuotas({ url }, "fake", request));
+  }
   assert.equal(calls, 1);
 });
 
@@ -275,11 +276,9 @@ test("没有 Bark 地址也能启动报告看门狗和防睡眠", t => {
 
 test("预警以 75 退出，重挂去重，查询期间收尾不再报警并清理记录", t => {
   const home = sandbox(t);
-  const dir = join(home, ".pi/agent");
+  const dir = join(home, ".config/pi/mcp");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "mcp.json"), JSON.stringify({ mcpServers: { lamplighter: {
-    url: "https://example.invalid/mcp", headers: { Authorization: "Bearer ${LAMPLIGHTER_MCP_KEY}" },
-  } } }));
+  writeFileSync(join(dir, "lamplighter.json"), JSON.stringify({ url: "https://example.invalid/mcp" }));
   const report = join(home, "progress.md");
   writeFileSync(report, "状态：进行中");
   const run = (before, data) => cli(home, "quota", [report, ...targets], `${before}
@@ -328,8 +327,91 @@ test("预警以 75 退出，重挂去重，查询期间收尾不再报警并清�
   assert.equal(missing.status, 78);
   assert.match(missing.stderr, /读不到报告/);
   writeFileSync(report, "状态：进行中");
-  writeFileSync(join(dir, "mcp.json"), "{}");
+  writeFileSync(join(dir, "lamplighter.json"), "{}");
   const configError = run("", low);
   assert.equal(configError.status, 78);
   assert.equal(configError.stdout, "");
+});
+
+test("Roam 只收到固定信号，预警、故障、终态和登记号各自独立", t => {
+  const home = sandbox(t);
+  const dir = join(home, ".config/pi/mcp");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "lamplighter.json"), JSON.stringify({ url: "https://example.invalid/mcp" }));
+  const report = join(home, "progress.md");
+  const id = "af7cbbdc-8332-49c5-a6c6-f37005ded747";
+  const other = "9b0d6b31-99ce-45bb-9d96-a50ece1f7658";
+  const read = id => readFileSync(join(home, ".agents/autopilot/wakeup", id), "utf8");
+  writeFileSync(report, "状态：进行中");
+  const args = ["--wake", id, report, ...targets];
+  const data = snapshot({ remaining_percent: 2 });
+  const low = `return {ok:true,json:async()=>({result:{content:[{text:${JSON.stringify(JSON.stringify(data))}}]}})};`;
+  assert.equal(cli(home, "quota", args, low).status, 75);
+  assert.equal(read(id), "quota");
+  assert.equal(cli(home, "quota", ["--wake", other, report, ...targets], "throw Error('offline')").status, 78);
+  assert.equal(read(other), "error");
+  assert.equal(read(id), "quota");
+  assert.equal(cli(home, "quota", ["--wake", "../../bad", report, ...targets], low).status, 2);
+  writeFileSync(report, "状态：卡住");
+  assert.equal(cli(home, "bark", ["--wake", other, "watch", "@memory", report], "throw Error('unexpected fetch')").status, 0);
+  assert.equal(read(other), "done");
+  assert.equal(cli(home, "quota", args, low).status, 0);
+  assert.equal(read(id), "done");
+});
+
+test("终态信号在文件短暂占用后重试，不重建已被插件移除的心跳", t => {
+  const home = sandbox(t);
+  const dir = join(home, ".config/pi/mcp");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "lamplighter.json"), JSON.stringify({ url: "https://example.invalid/mcp" }));
+  const report = join(home, "progress.md");
+  writeFileSync(report, "状态：进行中");
+  const id = "b3b3b73c-93cf-4446-a11d-c167c3ea5b32";
+  const args = ["--wake", id, report, ...targets];
+  const signals = join(home, ".agents/autopilot/wakeup");
+  const retry = cli(home, "quota", args, `
+    const { default: fs } = await import('node:fs');
+    const rename = fs.renameSync;
+    let remaining = 2;
+    fs.renameSync = (...args) => {
+      if (remaining-- > 0) throw Error('busy');
+      rename(...args);
+    };
+    syncBuiltinESMExports();
+    return {ok:true,json:async()=>({result:{content:[{text:'{"groups":[]}'}]}})};`);
+  assert.equal(retry.status, 78, retry.stderr);
+  assert.deepEqual(readdirSync(signals), [id]);
+  assert.equal(readFileSync(join(signals, id), "utf8"), "error");
+  const removed = cli(home, "quota", args, `
+    const { unlinkSync } = await import('node:fs');
+    unlinkSync(${JSON.stringify(join(signals, id))});
+    return {ok:true,json:async()=>({result:{content:[{text:'{"groups":[]}'}]}})};`);
+  assert.equal(removed.status, 78, removed.stderr);
+  assert.deepEqual(readdirSync(signals), []);
+});
+
+test("查询中已确认终态后，报告暂时消失也不误报，仍清理去重文件", t => {
+  const home = sandbox(t);
+  const dir = join(home, ".config/pi/mcp");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "lamplighter.json"), JSON.stringify({ url: "https://example.invalid/mcp" }));
+  const report = join(home, "finish.md");
+  writeFileSync(report, "状态：进行中");
+  const id = "4e3e1586-b5c7-4e88-a4be-ce09a6931521";
+  const low = `return {ok:true,json:async()=>({result:{content:[{text:${JSON.stringify(JSON.stringify(snapshot({remaining_percent:2})))}}]}})};`;
+  assert.equal(cli(home, "quota", [report, ...targets], low).status, 75);
+  const result = cli(home, "quota", ["--wake", id, report, ...targets], `
+    const { default: fs } = await import('node:fs');
+    fs.writeFileSync(process.argv[4], '状态：已完成');
+    const close = fs.closeSync;
+    fs.closeSync = fd => {
+      close(fd);
+      fs.rmSync(process.argv[4], {force:true});
+    };
+    syncBuiltinESMExports();
+    ${low}`);
+  assert.equal(result.status, 0, result.stderr);
+  const store = join(home, ".agents/autopilot");
+  assert.equal(readFileSync(join(store, "wakeup", id), "utf8"), "done");
+  assert.deepEqual(readdirSync(store), ["wakeup"]);
 });
