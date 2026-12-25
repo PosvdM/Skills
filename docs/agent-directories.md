@@ -17,7 +17,7 @@
 - **Codex**：个人 Skill 从 `~/.agents/skills/` 读取。`~/.codex/skills/` 存放 Codex 自己的系统 Skill（`.system/`），不要链接或替换。
 - **VS Code**：Copilot 默认搜索 `~/.agents/skills`、`~/.copilot/skills` 和 `~/.claude/skills`，不需要链接。因为 `~/.claude/skills` 也链接到标准目录，同一个 Skill 可能出现两次；出现时在 VS Code 设置中去掉 `~/.claude/skills`。
 - **pi**：自带文档写明支持 `~/.agents/skills/`，不需要链接。pi 自己的个人目录是 `~/.pi/agent/skills/`。
-- **Pi Roam**：原生读取 `~/.agents/skills/`，不需要链接。
+- **Pi Roam**：原生读取 `~/.agents/skills/`，不需要链接。会话中途装上的 Skill 最迟从用户的下一条消息起可用，不用开新会话。
 - **Claude Code**：只读 `~/.claude/skills/`。插件 Skill 另有存放位置，所以这个目录可以整体链接。
 - **Antigravity**：CLI、2.0 和 IDE 的全局目录都是 `~/.gemini/config/skills/`，`~/.agents/` 只在项目内识别。内置 Skill 放在 `~/.gemini/antigravity/builtin/`，不要动。
   - 官方网页（https://antigravity.google/docs/skills ）写 CLI 的全局目录是 `~/.gemini/antigravity-cli/skills/`，但 CLI 1.2.5 实测不读这个目录；它自带的 `agy-customizations` Skill 写的是 `~/.gemini/config/`，与实测一致。

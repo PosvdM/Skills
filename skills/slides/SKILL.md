@@ -23,17 +23,20 @@ description: 制作演讲、宣讲 PPT 或修改已有的 slides 项目时使用
 
 先看现有材料，再和用户定下受众、时长、主线、逐页大纲（每页讲什么、用哪张图）、配色和字体。只问还缺的信息。缺图时指出哪一页缺什么，和用户商量补图或调整大纲。用户确认后一直做到导出，中间不再停下来确认。
 
+在 Pi Roam 中，用 `pi__markdown_documents__document__make` 把大纲写成文档，再用 `pi__things__workspace__open` 打开，方便用户直接修改和批注。用户确认后重读文档，按当时的内容制作。
+
 修改已有项目时，沿用用户确认过的内容和样式，从受影响的步骤继续。增删或调换页面后，按新顺序核对文件名、讲稿和动画。
 
 ## 项目和环境
 
-用同一个 Python 环境运行脚本，缺包时按 PPT Master 的 `requirements.txt` 在虚拟环境中补所需依赖。脚本参数不符时先查本机版本的 `--help`。
+全程用同一个装有 `python-pptx` 的 Python 运行脚本，下文记作 `$PY`。macOS 和 Linux 通常是 `python3`，Windows 通常是 `python`。先运行 `"$PY" -c "import pptx"` 确认，缺包时按 PPT Master 的 `requirements.txt` 在虚拟环境中补所需依赖，并把 `PY` 设为该环境的 Python。脚本参数不符时先查本机版本的 `--help`。
 
-只在新建项目时执行 `init`。把 `P` 设为命令输出的项目目录或已有项目的绝对路径。
+只在新建项目时执行 `init`。把 `P` 设为命令输出的项目目录或已有项目的绝对路径。Windows 上写成 `C:/...`，Chrome 打不开 Git Bash 的 `/c/...` 路径。
 
 ```bash
+PY=python3
 PM="$HOME/.agents/skills/ppt-master"
-python3 "$PM/scripts/project_manager.py" init "<名字>" --format ppt169 --quick-generate --dir "<父目录>"
+"$PY" "$PM/scripts/project_manager.py" init "<名字>" --format ppt169 --quick-generate --dir "<父目录>"
 P="<实际项目目录>"
 ```
 
@@ -53,19 +56,19 @@ P="<实际项目目录>"
 在 `notes/total.md` 写讲稿，每页一节，用去掉扩展名的 SVG 文件名作一级标题，如 `# 01_封面`。节与节之间用 `---` 分隔。按演讲顺序通读，核对衔接和预计时长。写完或改稿后拆分，确认每页都有对应的讲稿：
 
 ```bash
-python3 "$PM/scripts/total_md_split.py" "$P"
+"$PY" "$PM/scripts/total_md_split.py" "$P"
 ```
 
 用户要动画或需保留原有动画时：
 
-1. 沿用项目的 `animations.json`。没有时用 `python3 "$PM/scripts/animation_config.py" scaffold "$P" --auto-plan` 生成初稿。
-2. 按讲稿核对各组的出场顺序和触发方式，运行 `python3 "$PM/scripts/animation_config.py" validate "$P"`。导出时去掉 `--no-animations`。
+1. 沿用项目的 `animations.json`。没有时用 `"$PY" "$PM/scripts/animation_config.py" scaffold "$P" --auto-plan` 生成初稿。
+2. 按讲稿核对各组的出场顺序和触发方式，运行 `"$PY" "$PM/scripts/animation_config.py" validate "$P"`。导出时去掉 `--no-animations`。
 
 ## 检查和交付
 
 ```bash
-python3 "$PM/scripts/svg_quality_checker.py" "$P" --quick-generate --canonical-authoring --stage final --receipt json
-python3 "$PM/scripts/svg_to_pptx.py" "$P" --quick-generate --with-notes --no-animations
+"$PY" "$PM/scripts/svg_quality_checker.py" "$P" --quick-generate --canonical-authoring --stage final --receipt json
+"$PY" "$PM/scripts/svg_to_pptx.py" "$P" --quick-generate --with-notes --no-animations
 ```
 
 - 必须保留 `--receipt json` 写出检查报告。检查通过后再导出；改过 SVG 就重跑最终检查，导出器会核对报告与当前文件是否匹配。

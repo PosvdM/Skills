@@ -53,3 +53,5 @@ description: 用直接、具体的语言写作、修改或总结文字，适用�
 ## 交付
 
 交付前按以上标准默查一遍。用户没有要求时，不附修改过程。
+
+在 Pi Roam 中，用户没有指定交付形式时，较长的稿子用 `pi__markdown_documents__document__make` 建文档，再用 `pi__things__workspace__open` 打开，方便用户直接修改和批注。继续修改前重读文档，保留用户改过的地方。

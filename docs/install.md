@@ -26,13 +26,13 @@
 
 脚本需要 Git、Node.js 18 或更高版本和 `npx`。缺少时说明需要什么，征得同意后再安装。
 
-macOS 和 Linux：
+macOS、Linux 和 Windows 的 Git Bash（Pi Roam 的 `bash` 工具在 Windows 上就是 Git Bash）：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/PosvdM/Skills/main/scripts/sync.mjs | node --input-type=module - [参数]
 ```
 
-Windows（PowerShell）：
+Windows 的 PowerShell：
 
 ```powershell
 $f = Join-Path $env:TEMP "skills-sync-$([guid]::NewGuid()).mjs"
