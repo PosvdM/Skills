@@ -53,7 +53,8 @@ description: 处理代码、脚本、配置或个人 Skill 时使用，包括讨
 
 下列工具在 `codemode` 中调用，先用 `api("<命名空间>")` 查签名。
 
-- **会话目录**：在 Git 仓库动手前，如果会话不在目标仓库，用 `pi__sessions__session__configure({location: {folder}})` 切到仓库根目录的绝对路径，方便用户在“更改”面板查看差异。使用独立工作树时切到工作树。切换后直接读一遍仓库的 `AGENTS.md`，同一轮内它不一定会自动加载。
-- **长方案和对外文字**：需要用户逐段看或反复改时，用 `pi__markdown_documents__document__make` 建文档，再用 `pi__things__workspace__open` 打开。用户可能直接改文档，也可能发来批注（`<document-comments>`）。其中没有明确同意时，按修改意见处理，继续等用户同意。开工或发布前重读文档，以当时的内容为准。
+- **会话目录**：在 Git 仓库动手前，如果会话不在目标仓库，用 `pi__sessions__session__configure({location: {folder}})` 切到仓库根目录的绝对路径，方便用户在“更改”面板查看差异。自己在独立工作树里改时切到工作树，删除工作树前切回主仓库。没有单独指定目录的子代理会跟着切换，等它们交付后再切。切换后直接读一遍仓库的 `AGENTS.md`，同一轮内它不一定会自动加载。
+- **长方案和对外文字**：需要用户逐段看或反复改时，用 `pi__markdown_documents__document__make` 建文档，再用 `pi__things__workspace__open` 打开。用户可能直接改文档，也可能发来批注（`<document-comments>`）。继续修改、开工和发布前都重读文档，保留用户改过的地方，以当时的内容为准。
 - **行级评论**：用户在“更改”面板写的评论以 `<review-comments>` 发来。逐条处理，用 `pi__vcs__tools__reply` 在原处答复，解决后用 `pi__vcs__tools__resolve` 关闭。审查会话所在仓库的改动时，可以用 `pi__vcs__tools__comment` 把问题标在对应行，完整结论仍写在回复里。
+- **同意的判断**：批注、行级评论和用户对文档的修改都是修改意见。其中没有明确同意时，不开工，不发布。未获准改文件时只答复和讨论。
 - **双审**：按 `sister-squad` 派两位审查者。

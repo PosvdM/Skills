@@ -9,7 +9,7 @@ description: 把用户的 Markdown 简历排成一页 A4 的 PDF，简洁风格�
 
 ## 依赖
 
-- Python 3。本文的命令写的是 `python3`，Windows 上换成 `PYTHONUTF8=1 python`，`uv run` 前也加 `PYTHONUTF8=1`。不加时脚本按 GBK 输出，Agent 读到的中文是乱码。
+- Python 3。本文的命令写的是 `python3`，Windows 上换成 `python -X utf8`。不加 `-X utf8` 时，脚本输出的中文可能是乱码。
 - Chrome 或 Edge。`build.py` 会自动查找，Windows 自带 Edge。找不到时，用环境变量 `RESUME_BROWSER` 指定浏览器程序的路径。
 - 检查步骤：macOS 上 `preview.py` 用系统自带的 PDFKit，不用装依赖。Windows 和 Linux 上需要 PyMuPDF：有 `uv` 时用 `uv run --with pymupdf` 运行，不用安装；没有 `uv` 时，征得用户同意后执行 `pip install pymupdf`。
 - 苹方（PingFang SC）。样式按苹方调整，macOS 自带。Windows 和 Linux 上先确认已安装苹方，没有就告诉用户；没有苹方时会改用其他字体，排版和 Mac 上不同，可能超出一页。
@@ -84,7 +84,7 @@ description: 把用户的 Markdown 简历排成一页 A4 的 PDF，简洁风格�
 
    ```bash
    python3 <本 skill 目录>/scripts/preview.py "../<姓名>-简历-<求职意向>.pdf"
-   # Windows 和 Linux 没装 PyMuPDF 时：uv run --with pymupdf <本 skill 目录>/scripts/preview.py "../<姓名>-简历-<求职意向>.pdf"
+   # Windows 和 Linux 没装 PyMuPDF 时：uv run --with pymupdf python -X utf8 <本 skill 目录>/scripts/preview.py "../<姓名>-简历-<求职意向>.pdf"
    ```
 
    脚本输出页数和第 1 页页底的空白，并把每页渲染成 PNG，放到它最后一行输出的目录里（系统临时目录下的 `resume-preview/`）。要求只有 1 页；超过 1 页时，脚本还会输出第 2 页起的文字，据此判断要压缩几行。注意 Chrome 不会让一段文字在页底或页顶只留一行，所以末尾两三行的条目放不下时，往往整条挤到第 2 页。
