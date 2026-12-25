@@ -1,6 +1,6 @@
 # 个人 Skills 安装与更新
 
-按 `sources.json` 安装或更新个人 Skill，适用于 Claude Code、Codex、Antigravity、Cursor 等支持 Agent Skills 的客户端。比对和安装由[同步脚本](#同步脚本)完成，Agent 运行脚本，再处理报告中的异常。
+按 `sources.json` 安装或更新个人 Skill，适用于 Pi Roam、Claude Code、Codex、Antigravity、Cursor 等支持 Agent Skills 的客户端。比对和安装由[同步脚本](#同步脚本)完成，Agent 运行脚本，再处理报告中的异常。
 
 按用户的要求选择做法：
 
@@ -26,13 +26,13 @@
 
 脚本需要 Git、Node.js 18 或更高版本和 `npx`。缺少时说明需要什么，征得同意后再安装。
 
-macOS 和 Linux：
+macOS、Linux 和 Windows 的 Git Bash（Pi Roam 的 `bash` 工具在 Windows 上就是 Git Bash）：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/PosvdM/Skills/main/scripts/sync.mjs | node --input-type=module - [参数]
 ```
 
-Windows（PowerShell）：
+Windows 的 PowerShell：
 
 ```powershell
 $f = Join-Path $env:TEMP "skills-sync-$([guid]::NewGuid()).mjs"
