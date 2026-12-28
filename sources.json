@@ -12,6 +12,6 @@
     { "name": "ppt-master", "type": "external", "source": "https://github.com/hugohe3/ppt-master", "optional": true },
     { "name": "slides", "type": "bundled", "optional": true, "requires": ["ppt-master"] },
     { "name": "sister-squad", "type": "bundled" },
-    { "name": "autopilot", "type": "bundled" }
+    { "name": "bark", "type": "bundled" }
   ]
 }
