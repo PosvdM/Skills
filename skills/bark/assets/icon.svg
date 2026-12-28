@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <!-- autopilot 的 Bark 通知图标：纸飞机加三条速度线，透明背景。icon.png 由本文件导出（256×256）。 -->
+  <!-- Bark 通知图标：纸飞机加三条速度线，透明背景。icon.png 由本文件导出（256×256）。 -->
   <g transform="translate(128 128) translate(-136 -127)">
     <!-- 速度线：和航向平行，位于两个翼尖之间的凹口后方 -->
     <g stroke="#FF5F00" stroke-width="8" stroke-linecap="round" fill="none">
