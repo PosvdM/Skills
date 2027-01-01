@@ -28,7 +28,7 @@ function cli(t, { prefs = preferences, args = message, response = "success", cal
       const { title, body, icon, group } = JSON.parse(init.body);
       if (url !== ${JSON.stringify(endpoint)} || init.method !== 'POST' || init.redirect !== 'error'
           || !(init.signal instanceof AbortSignal) || !init.headers['Content-Type'].startsWith('application/json')
-          || title !== process.argv[2] || body !== process.argv[3] || group !== '任务通知'
+          || title !== process.argv[2] || body !== process.argv[3] || group !== 'Serena'
           || icon !== 'https://raw.githubusercontent.com/PosvdM/Skills/main/skills/bark/assets/icon.png') {
         throw Error('unexpected request');
       }

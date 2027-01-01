@@ -26,7 +26,7 @@ async function send(title, body) {
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json; charset=utf-8" },
-      body: JSON.stringify({ title, body, group: "任务通知", icon: ICON }),
+      body: JSON.stringify({ title, body, group: "Serena", icon: ICON }),
       signal: AbortSignal.timeout(15_000),
       redirect: "error",
     });
