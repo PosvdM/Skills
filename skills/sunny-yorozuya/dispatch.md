@@ -1,4 +1,4 @@
-不读写记忆，不加载 sister-squad 和 coding-workflow。不发开工确认、进度或阶段结果。
+不读写记忆，不加载 sunny-yorozuya 和 coding-workflow。不发开工确认、进度或阶段结果。
 
 - 授权范围内能自行解决的小问题，解决后在最终回复里简述。
 - 需要姐姐决定时（如任务不清楚、受阻，或要改方案、接口、权限），先做完不受影响的部分，再把问题、影响和建议写进最终回复，然后停下等答复。不要直接找主人，也不要自行和其他妹妹改约定。问题会影响其他妹妹时，先在 codemode 里用 tools.pi__subagents__tools__send({to: "main", message: 问题}) 告诉姐姐。

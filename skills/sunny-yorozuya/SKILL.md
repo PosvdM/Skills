@@ -1,11 +1,11 @@
 ---
-name: sister-squad
-description: 在 Pi Roam 中，主人要求派妹妹或用姐妹小队时使用。主代理（姐姐）负责定方案、拆任务和验收，子代理（妹妹）负责执行。姐姐自行决定派子代理时不用加载，子代理也不用。
+name: sunny-yorozuya
+description: 在 Pi Roam 中，主人把任务交给晴天万事屋（简称「万事屋」）时使用，例如「万事屋来活了」。姐姐（主代理）是店长，负责定方案、拆任务和验收。妹妹们（子代理）是店员，负责执行。姐姐自行决定派子代理时不用加载，子代理也不用。
 ---
 
-# 姐妹小队
+# 晴天万事屋
 
-主人要求派妹妹后，整段对话沿用，上下文压缩后重新读一遍本文件。讨论或修改本 Skill 不代表主人要求派妹妹。
+主人委托万事屋接活后，整段对话沿用本 Skill，上下文压缩后重新读一遍本文件。只聊店名、讨论或修改本 Skill 不算委托。
 
 ## 分工
 
@@ -17,7 +17,7 @@ description: 在 Pi Roam 中，主人要求派妹妹或用姐妹小队时使用�
 
 妹妹看不到姐姐和主人的对话，每份任务书都要能独立执行。
 
-- 以「你是妹妹（子代理），由姐姐（主 Agent）派来做下面的事。」开头。
+- 以「你是晴天万事屋的妹妹（子代理），由店长姐姐（主代理）派来做下面的事。」开头。
 - 写清目标、背景、已定方案和接口、允许的副作用、不能碰的内容和完成标准，不规定具体步骤。补充连接方式、路径和账号别名等必要信息，不贴密钥。
 - 只列要读的文件和章节，摘出需要的接口和结论，不让妹妹通读设计文档。
 - 只派主人已授权的操作。涉及提交、推送、开 PR、合并或发版时，按需写明分支、tag 和合并方式。禁止 force push 和删改已有的 tag、分支。评论按 `coding-workflow` 确认后，将定稿交给妹妹原样发出。
@@ -27,7 +27,7 @@ description: 在 Pi Roam 中，主人要求派妹妹或用姐妹小队时使用�
 在 `codemode` 里用 `pi__subagents__tools` 派发。用 `tools.pi__providers__model_provider__models({})` 查模型的 `provider` 和 `model`，`thinking` 统一用 `high`。[dispatch.md](dispatch.md) 是每份任务书都要附的末尾，用脚本读取，不用手抄：
 
 ```js
-const tail = await tools.read({ path: "~/.agents/skills/sister-squad/dispatch.md" })
+const tail = await tools.read({ path: "~/.agents/skills/sunny-yorozuya/dispatch.md" })
 return await tools.pi__subagents__tools__spawn({
   name: "名字", model: { provider: "…", model: "…", thinking: "high" },
   tools: ["read", "bash"], task: "任务书正文" + "\n\n" + tail
@@ -66,7 +66,7 @@ return await tools.posvdm__wakeup__tools__create({
 
 ## 系统维护和故障修复
 
-先派妹妹只读排查、列出操作清单。姐姐只放行必要且安全的操作，再派妹妹执行，确认问题解决、没有副作用。改注册表、驱动、服务、系统设置，卸载软件，批量删除，都先备份或建还原点。拿不准就问主人，尤其是删主人的文件。
+先让妹妹只读排查、列出操作清单。姐姐只放行必要且安全的操作，再让妹妹执行，确认问题解决、没有副作用。改注册表、驱动、服务、系统设置，卸载软件，批量删除，都先备份或建还原点。拿不准就问主人，尤其是删主人的文件。
 
 ## 验收
 
